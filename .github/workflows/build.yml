@@ -1,0 +1,74 @@
+name: Сборка
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Сборка
+        run: dotnet publish src/EdgeDock -c Release -o publish
+      - name: Архив и контрольная сумма
+        id: pack
+        run: |
+          $version = ([xml](Get-Content src/EdgeDock/EdgeDock.csproj -Raw)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Тег $env:GITHUB_REF_NAME не совпадает с версией $version в EdgeDock.csproj"
+          }
+          New-Item -ItemType Directory dist, stage/EdgeDock | Out-Null
+          Copy-Item publish/EdgeDock.exe, docs/Инструкция.txt, LICENSE, THIRD-PARTY-NOTICES.txt stage/EdgeDock
+          $zip = "EdgeDock-$version-win-x64.zip"
+          Compress-Archive stage/EdgeDock "dist/$zip"
+          $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist/SHA256SUMS.txt "$hash  $zip"
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EdgeDock
+          path: dist
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: EdgeDock
+          path: dist
+      - name: Черновик релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Релиз уже создан вручную"; exit 0 }
+          $text = Get-Content CHANGELOG.md -Raw
+          $found = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($env:VERSION))\][^\n]*\n(.*?)(?=^## \[|\z)")
+          if (-not $found.Success) { throw "В CHANGELOG.md нет раздела $env:VERSION" }
+          Set-Content notes.md $found.Groups[1].Value.Trim()
+          $files = (Get-ChildItem dist -File).FullName
+          gh release create $env:GITHUB_REF_NAME $files --draft --verify-tag --title "EdgeDock $env:VERSION" --notes-file notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

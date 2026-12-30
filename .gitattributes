@@ -1,0 +1,6 @@
+* text=auto
+*.cs text eol=lf
+*.sh text eol=lf
+docs/Инструкция.txt -text
+*.png binary
+*.ico binary
