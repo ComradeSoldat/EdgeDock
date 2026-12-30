@@ -77,13 +77,6 @@ dotnet publish src/EdgeDock -c Release -o dist
 
 Готовый файл: `dist/EdgeDock.exe`.
 
-## Выпуск новой версии
-
-1. Измените `<Version>` в `src/EdgeDock/EdgeDock.csproj`.
-2. Добавьте раздел с этим номером в `CHANGELOG.md`.
-3. Отправьте тег с тем же номером: `git tag v1.2.2`, затем `git push origin v1.2.2`.
-
-GitHub Actions соберёт архив и создаст черновик релиза. Проверьте его и опубликуйте.
 
 ## Лицензия
 
